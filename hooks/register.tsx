@@ -184,6 +184,8 @@ export async function syncInbound($: EngineInterface): Promise<InboundResult> {
         local.delete(action.file)
         deleted.push(action.file)
       } else {
+        const prev = state[action.file]
+        if (prev !== undefined) plan.state[action.file] = prev
         held.push({ file: action.file, reason: `could not delete: ${failed}` })
       }
     } else {
@@ -385,9 +387,10 @@ async function storeStatus($: EngineInterface, pctx: PersonalContext, url: strin
 
 /** Clones the store on first use, then pulls. A failed pull still lets the local copy work. */
 async function updateStore($: EngineInterface, pctx: PersonalContext, url: string): Promise<{ usable: boolean; warning: string | null }> {
-  const status = await storeStatus($, pctx, url)
+  const trimmed = url.trim()
+  const status = await storeStatus($, pctx, trimmed)
   if (status === 'missing') {
-    const cloned = await $.process.run(['git', 'clone', '--quiet', url, pctx.storeDir], { timeoutMs: 120000 })
+    const cloned = await $.process.run(['git', 'clone', '--quiet', trimmed, pctx.storeDir], { timeoutMs: 120000 })
     return cloned.exitCode === 0 ? { usable: true, warning: null } : { usable: false, warning: `could not clone the personal store: ${failure(cloned)}` }
   }
   if (status !== 'ok') return { usable: false, warning: status }
@@ -447,7 +450,11 @@ export function syncPersonalInbound($: EngineInterface, cfg: PersonalConfig): Pr
         if (err === null) {
           local.delete(action.file)
           deleted.push(action.file)
-        } else held.push({ file: action.file, reason: `could not delete: ${err}` })
+        } else {
+          const prev = state[action.file]
+          if (prev !== undefined) plan.state[action.file] = prev
+          held.push({ file: action.file, reason: `could not delete: ${err}` })
+        }
       } else held.push({ file: action.file, reason: action.reason })
     }
     await $.store.set(pctx.stateKey, plan.state)
@@ -1014,7 +1021,8 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     const result = await next(e)
-    inflight = inbound($, cfg)
+    const sync = inbound($, cfg)
+    inflight = sync
     try {
       await $.command.register({
         name: COMMAND,
@@ -1024,7 +1032,7 @@ export const register: Register = (on, options) => {
     } catch (err) {
       $.ui.toast(`could not register /${COMMAND}: ${message(err)}`)
     }
-    const summary = await inflight
+    const summary = await sync
     await outbound($, cfg)
     await refresh($, cfg, { held: summary.held })
     return result
@@ -1034,7 +1042,7 @@ export const register: Register = (on, options) => {
   on('prompt.context', async ($, e, next) => {
     const started = inflight
     const { memoryDir } = started ? await started : await inbound($, cfg)
-    inflight = undefined
+    if (inflight === started) inflight = undefined
     const result = await next(e)
     if (!memoryDir) return result
 

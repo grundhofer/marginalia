@@ -211,3 +211,51 @@ test('/marginalia init switches a repo on', async ($, on) => {
   expect(w.files.get(`${TEAM}/README.md`)).toContain('# Team memory')
   expect(await run($, '')).toContain('nothing waits to be shared.')
 })
+
+test('prompt.context finishing while session.start awaits command.register does not crash', async ($, on) => {
+  mock.store(on)
+  let releaseRegister: (() => void) | undefined
+  let markWaiting: (() => void) | undefined
+  const registerWaiting = new Promise<void>(resolve => {
+    markWaiting = resolve
+  })
+  world(
+    on,
+    { [`${TEAM}/project_api.md`]: team('api') },
+    {
+      onCommandRegister: () => {
+        markWaiting?.()
+        return new Promise<void>(resolve => {
+          releaseRegister = resolve
+        })
+      },
+    },
+  )
+  on('prompt.context', (_, e) => ({ blocks: e.blocks, instructionFiles: e.instructionFiles }))
+
+  const starting = start($)
+  await registerWaiting
+  const ctx = await $.prompt.context({ blocks: [], instructionFiles: [] })
+  expect(ctx.instructionFiles).toEqual([
+    { path: `${MEM}/MEMORY.md`, kind: 'memory', content: '- [api](project_api.md) — about api\n' },
+  ])
+  releaseRegister?.()
+  await starting
+})
+
+test('failed inbound delete keeps sync state so outbound does not re-add the note', { options: { teamShare: 'auto' } }, async ($, on) => {
+  mock.store(on, { [`sync:${MEM}`]: { 'project_old.md': fingerprint(team('old')) } })
+  const w = world(
+    on,
+    {
+      [`${TEAM}/README.md`]: 'team memory',
+      [`${MEM}/project_old.md`]: team('old'),
+    },
+    { rmExit: 1 },
+  )
+
+  await start($)
+
+  expect(w.files.has(`${TEAM}/project_old.md`)).toBe(false)
+  expect(w.toasts).toContain('held: project_old.md')
+})

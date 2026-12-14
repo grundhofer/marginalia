@@ -26,8 +26,11 @@ export type WorldOptions = {
   noRepo?: boolean
   root?: string
   pushExit?: number
+  rmExit?: number
   /** What `git remote get-url origin` answers in the personal store clone. */
   storeOrigin?: string
+  /** Optional hook awaited during `command.register`. */
+  onCommandRegister?: () => Promise<void>
 }
 
 /** A small file system and host beneath the plugin, answered by the test's hooks. */
@@ -60,6 +63,7 @@ export function world(on: On, files: Record<string, string>, opts: WorldOptions 
     const argv = e.argv
     if (argv[0] === 'rm') {
       const path = argv[argv.length - 1] ?? ''
+      if (opts.rmExit) return ran(opts.rmExit, 'permission denied')
       w.removed.push(path)
       w.files.delete(path)
       return ran()
@@ -85,7 +89,10 @@ export function world(on: On, files: Record<string, string>, opts: WorldOptions 
     return { value: undefined }
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('command.register', () => ({ value: { command: 'marginalia' } }))
+  on('command.register', async () => {
+    if (opts.onCommandRegister) await opts.onCommandRegister()
+    return { value: { command: 'marginalia' } }
+  })
   mock.env(on, { HOME: '/home/me' })
   return w
 }

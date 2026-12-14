@@ -132,3 +132,30 @@ test('a clone of a different store is never written to', withStore, async ($, on
   expect(w.git.some(g => g.startsWith('git pull') || g.startsWith('git commit'))).toBe(false)
   expect(w.toasts.some(t => t.includes('points to git@github.com:someone/else.git'))).toBe(true)
 })
+
+test('trims whitespace around the configured personalStore URL before cloning', { options: { personalStore: `  ${STORE_URL}  ` } }, async ($, on) => {
+  mock.store(on)
+  const w = world(on, { [`${MEM}/user_role.md`]: team('role', 'user') })
+
+  await start($)
+
+  expect(w.git).toContain(`git clone --quiet ${STORE_URL} ${STORE}`)
+})
+
+test('failed inbound delete in personal sync keeps sync state so outbound does not re-add the note', withStore, async ($, on) => {
+  mock.store(on, { [`personal:${MEM}`]: { 'user_old.md': fingerprint(team('old', 'user')) } })
+  const w = world(
+    on,
+    {
+      [`${STORE}/.git`]: 'gitdir',
+      [`${MEM}/user_old.md`]: team('old', 'user'),
+    },
+    { rmExit: 1 },
+  )
+
+  await start($)
+
+  expect(w.files.has(`${FOLDER}/user_old.md`)).toBe(false)
+  expect(w.git.some(g => g.startsWith('git commit'))).toBe(false)
+  expect(w.toasts).toContain('held: user_old.md')
+})

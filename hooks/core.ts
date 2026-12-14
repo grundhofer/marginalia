@@ -203,8 +203,11 @@ export function planInbound(
       if (synced === undefined) {
         actions.push({ kind: 'write', file, text: repoText })
         next[file] = repoFp
-      } else {
+      } else if (repoFp === synced) {
         // Deleted locally after a sync: keep the record so the outbound path can propose the deletion.
+        next[file] = synced
+      } else {
+        actions.push({ kind: 'held', file, reason: 'deleted locally but changed in the repo' })
         next[file] = synced
       }
       continue
@@ -411,8 +414,9 @@ export function planOutbound(
 export function personalKey(remoteKey: string | null, root: string, home: string): string | null {
   if (remoteKey) return remoteKey
   const h = home.replace(/\/+$/, '')
-  if (h && (root === h || root.startsWith(`${h}/`))) {
-    const rel = root.slice(h.length).replace(/^\/+/, '')
+  const r = root.replace(/\/+$/, '')
+  if (h && (r === h || r.startsWith(`${h}/`))) {
+    const rel = r.slice(h.length).replace(/^\/+/, '')
     return rel ? `home/${rel}` : 'home'
   }
   return null

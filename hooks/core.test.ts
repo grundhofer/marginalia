@@ -17,6 +17,7 @@ import {
   memoryDirFor,
   normalizeRemote,
   parseNote,
+  personalKey,
   planInbound,
   projectDirName,
   renderBlock,
@@ -139,6 +140,12 @@ describe('planInbound', () => {
   test('does not re-create a team note deleted locally after a sync', async () => {
     const plan = planInbound(m({ 'a.md': 'A' }), m({}), { 'a.md': fingerprint('A') })
     expect(plan.actions).toEqual([])
+    expect(plan.state).toEqual({ 'a.md': fingerprint('A') })
+  })
+
+  test('holds a note deleted locally when the repo copy also changed', async () => {
+    const plan = planInbound(m({ 'a.md': 'A-repo' }), m({}), { 'a.md': fingerprint('A') })
+    expect(plan.actions).toEqual([{ kind: 'held', file: 'a.md', reason: expect.stringContaining('deleted locally') }])
     expect(plan.state).toEqual({ 'a.md': fingerprint('A') })
   })
 
@@ -325,6 +332,13 @@ describe('lintNotes', () => {
   })
   test('a clean folder has no issues', async () => {
     expect(lintNotes(m({ 'a.md': n('a') }), '- [a](a.md)\n')).toEqual([])
+  })
+})
+
+describe('personalKey', () => {
+  test('strips trailing slashes from root and home', async () => {
+    expect(personalKey(null, '/home/me/Projects/', '/home/me/')).toBe('home/Projects')
+    expect(personalKey(null, '/home/me/', '/home/me')).toBe('home')
   })
 })
 
